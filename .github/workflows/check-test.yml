@@ -26,6 +26,9 @@ on:
       runtime:
         description: Collect Microsoft's Visual C++ runtime files from this machine's Visual Studio (on/off)
         default: 'off'
+      voice:
+        description: Play a spoken "Hey Jarvis" into his microphone line and see whether he wakes (on/off)
+        default: 'off'
 jobs:
   test:
     runs-on: windows-2025
@@ -111,6 +114,36 @@ jobs:
           if ($zip.PSIsContainer) { Copy-Item $zip.FullName out -Recurse } else { Expand-Archive $zip.FullName -DestinationPath out }
           Get-ChildItem out | Format-Table Name, Length
           Get-Content out\report.txt
+      - name: A spoken sentence through his microphone line
+        if: inputs.voice == 'on'
+        shell: powershell
+        run: |
+          # Windows' own voice says "Hey Jarvis" into a sound file; Jarvis is started with that file as his microphone
+          # (the browser engine's test microphone), so the sound goes page -> main program -> wake word -> hearing service.
+          Get-Process Jarvis -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep 3
+          Add-Type -AssemblyName System.Speech
+          $wav = "$env:RUNNER_TEMP\hey.wav"
+          $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
+          "voices on this machine: $(($s.GetInstalledVoices() | ForEach-Object { $_.VoiceInfo.Name }) -join ', ')"
+          $fmt = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, [System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen, [System.Speech.AudioFormat.AudioChannel]::Mono)
+          $s.SetOutputToWaveFile($wav, $fmt)
+          $p = New-Object System.Speech.Synthesis.PromptBuilder
+          $p.AppendBreak([TimeSpan]::FromSeconds(3)); $p.AppendText('Hey Jarvis.'); $p.AppendBreak([TimeSpan]::FromMilliseconds(700)); $p.AppendText('What time is it right now?'); $p.AppendBreak([TimeSpan]::FromSeconds(6))
+          $s.Speak($p); $s.Dispose()
+          "spoken file: $((Get-Item $wav).Length) bytes"
+          $exe = if ($env:JARVIS_CHECK_EXE) { $env:JARVIS_CHECK_EXE } else { "$env:LOCALAPPDATA\Programs\jarvis\Jarvis.exe" }
+          $log = "$env:APPDATA\Jarvis\logs\jarvis.log"
+          $before = if (Test-Path $log) { @(Get-Content $log).Count } else { 0 }
+          Start-Process $exe -ArgumentList '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', "--use-file-for-fake-audio-capture=`"$wav`""
+          Start-Sleep 75
+          $new = @(Get-Content $log | Select-Object -Skip $before)
+          "version running: $((Get-Item $exe).VersionInfo.ProductVersion)"
+          "lines in his notes since this start: $($new.Count)"
+          $new | Select-String -Pattern 'wake:|Hey Jarvis|ears|microphone|Microphone|health:|heard|page error|renderer|listening|standby|mode' | ForEach-Object { $l = $_.Line; if ($l.Length -gt 220) { $l.Substring(0, 220) } else { $l } }
+          "times the wake word was heard: $(@($new | Select-String -Pattern 'wake: Hey Jarvis').Count) (should be 1 or more)"
+          "microphone problems reported: $(@($new | Select-String -Pattern 'health: hear is down \(Can.t hear: (the microphone|no microphone)').Count) (should be 0)"
+          Get-Process Jarvis -ErrorAction SilentlyContinue | Stop-Process -Force
       - name: Opening the Setup file again
         if: inputs.again == 'on'
         shell: powershell
