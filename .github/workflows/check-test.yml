@@ -145,6 +145,24 @@ jobs:
           $blocked = @($new | Select-String -SimpleMatch 'microphone is blocked').Count + @($new | Select-String -SimpleMatch 'no microphone found').Count
           "times the wake word was heard: $woke (should be 1 or more)"
           "microphone problems reported: $blocked (should be 0)"
+          "false alarms about silence while there was sound: $(@($new | Select-String -SimpleMatch 'gives only silence').Count) (should be 0)"
+          Get-Process Jarvis -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep 3
+          # the same again with a microphone that opens but gives only silence: he should notice and say so
+          $quiet = "$env:RUNNER_TEMP\quiet.wav"
+          $s2 = New-Object System.Speech.Synthesis.SpeechSynthesizer
+          $s2.SetOutputToWaveFile($quiet, $fmt)
+          $p2 = New-Object System.Speech.Synthesis.PromptBuilder
+          $p2.AppendBreak([TimeSpan]::FromSeconds(8))
+          $s2.Speak($p2); $s2.Dispose()
+          "silent file: $((Get-Item $quiet).Length) bytes"
+          $before = @(Get-Content $log).Count
+          Start-Process $exe -ArgumentList '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', "--use-file-for-fake-audio-capture=`"$quiet`""
+          Start-Sleep 60
+          $new = @(Get-Content $log | Select-Object -Skip $before)
+          $new | Select-String -Pattern 'microphone:|health:|page error' | ForEach-Object { $l = $_.Line; if ($l.Length -gt 220) { $l.Substring(0, 220) } else { $l } }
+          $said = @($new | Select-String -SimpleMatch 'the microphone gives only silence').Count
+          "times he said the microphone gives only silence: $said (should be 1)"
           Get-Process Jarvis -ErrorAction SilentlyContinue | Stop-Process -Force
       - name: Opening the Setup file again
         if: inputs.again == 'on'
