@@ -141,8 +141,10 @@ jobs:
           "version running: $((Get-Item $exe).VersionInfo.ProductVersion)"
           "lines in his notes since this start: $($new.Count)"
           $new | Select-String -Pattern 'wake:|Hey Jarvis|ears|microphone|Microphone|health:|heard|page error|renderer|listening|standby|mode' | ForEach-Object { $l = $_.Line; if ($l.Length -gt 220) { $l.Substring(0, 220) } else { $l } }
-          "times the wake word was heard: $(@($new | Select-String -Pattern 'wake: Hey Jarvis').Count) (should be 1 or more)"
-          "microphone problems reported: $(@($new | Select-String -Pattern 'health: hear is down \(Can.t hear: (the microphone|no microphone)').Count) (should be 0)"
+          $woke = @($new | Select-String -SimpleMatch 'wake: Hey Jarvis').Count
+          $blocked = @($new | Select-String -SimpleMatch 'microphone is blocked').Count + @($new | Select-String -SimpleMatch 'no microphone found').Count
+          "times the wake word was heard: $woke (should be 1 or more)"
+          "microphone problems reported: $blocked (should be 0)"
           Get-Process Jarvis -ErrorAction SilentlyContinue | Stop-Process -Force
       - name: Opening the Setup file again
         if: inputs.again == 'on'
